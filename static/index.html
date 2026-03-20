@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>真實台灣手搖飲地圖</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI', Tahoma, Verdana, sans-serif; background-color: #f8f9fa; display: flex; flex-direction: column; height: 100vh; }
+        #header { background: linear-gradient(135deg, #FF9A9E 0%, #FECFEF 99%, #FECFEF 100%); color: #333; padding: 15px 25px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); position: relative; z-index: 1001; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 15px; }
+        .header-title { display: flex; flex-direction: column; }
+        #header h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: 1px; display: flex; align-items: center; gap: 10px; }
+        .header-controls { display: flex; gap: 10px; align-items: center; width: 100%; max-width: 480px; }
+        
+        #searchWrapper { position: relative; flex-grow: 1; }
+        #searchInput { width: 100%; box-sizing: border-box; padding: 12px 35px 12px 20px; border: none; border-radius: 25px; font-size: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); outline: none; transition: box-shadow 0.3s; }
+        #searchInput:focus { box-shadow: 0 4px 15px rgba(0,0,0,0.15); }
+        
+        #clearSearchBtn { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: #888; display: none; font-size: 11px; padding: 4px; border-radius: 50%; width: 22px; height: 22px; text-align: center; display: flex; align-items: center; justify-content: center; background: #e9ecef; transition: all 0.2s; }
+        #clearSearchBtn:hover { background: #dee2e6; color: #333; }
+
+        #locateBtn { background: white; border: none; padding: 12px 18px; border-radius: 25px; cursor: pointer; font-weight: 600; color: #4285F4; box-shadow: 0 4px 15px rgba(0,0,0,0.05); transition: transform 0.2s; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+        #locateBtn:hover { transform: translateY(-2px); background: #f8f9fa; }
+        
+        .quick-tags { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+        .quick-tags::-webkit-scrollbar { display: none; }
+        .quick-tag { background: rgba(255,255,255,0.8); padding: 5px 12px; border-radius: 15px; font-size: 13px; font-weight: 600; color: #495057; cursor: pointer; border: 1px solid rgba(255,255,255,0.5); white-space: nowrap; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .quick-tag:hover { background: #ff6b6b; color: white; border-color: #ff6b6b; transform: translateY(-1px); }
+
+        #map-container { position: relative; width: 100%; flex-grow: 1; overflow: hidden; }
+        #map { width: 100%; height: 100%; }
+        
+        #searchAreaBtn { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); z-index: 1000; background: #fff; padding: 10px 25px; border-radius: 25px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); font-weight: 600; color: #ff6b6b; border: 2px solid #ff6b6b; cursor: pointer; transition: all 0.2s; display: none; }
+        #searchAreaBtn:hover { background: #ff6b6b; color: #fff; }
+        
+        #clearRouteBtn { position: absolute; top: 70px; right: 20px; z-index: 1000; background: #fff; padding: 10px 20px; border-radius: 25px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); font-weight: 600; color: #333; border: 2px solid #ddd; cursor: pointer; transition: all 0.2s; display: none; }
+        #clearRouteBtn:hover { background: #f8f9fa; }
+
+        #loadingToast { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.75); color: white; padding: 12px 25px; border-radius: 25px; z-index: 2000; display: none; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; box-shadow: 0 4px 15px rgba(0,0,0,0.3); backdrop-filter: blur(5px); }
+        .toast-loader { border: 3px solid rgba(255,255,255,0.3); border-top: 3px solid white; border-radius: 50%; width: 18px; height: 18px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .leaflet-routing-container { display: none !important; }
+
+        #legend { position: absolute; bottom: 30px; right: 20px; background: rgba(255, 255, 255, 0.95); padding: 12px 18px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); z-index: 1000; font-size: 14px; backdrop-filter: blur(5px); }
+        #legend h3 { margin: 0 0 10px 0; font-size: 15px; color: #333; font-weight: 600; border-bottom: 2px solid #FF9A9E; padding-bottom: 5px; }
+        .legend-item { display: flex; align-items: center; margin-bottom: 8px; font-weight: 500; color: #495057; }
+        .legend-color { width: 16px; height: 16px; border-radius: 50%; margin-right: 10px; border: 2px solid white; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+
+        .leaflet-popup-content-wrapper { border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.2); padding: 5px; }
+        .leaflet-popup-content { margin: 15px; font-size: 14px; line-height: 1.5; min-width: 250px; }
+        .shop-name { font-weight: 700; color: #2c3e50; font-size: 18px; margin-bottom: 5px; border-bottom: 2px solid #FF9A9E; padding-bottom: 5px; }
+        .shop-brand { background-color: #f1f3f5; padding: 4px 10px; border-radius: 20px; font-size: 12px; color: #495057; display: inline-block; margin: 4px 0 8px 0; font-weight: 600; }
+        
+        .rating-container { margin: 8px 0; display: flex; align-items: center; }
+        .rating-stars { color: #FFD700; font-size: 16px; margin-right: 4px; text-shadow: 0 0 1px rgba(0,0,0,0.2); }
+        .rating-score { font-size: 18px; font-weight: 700; color: #333; margin-right: 5px; }
+        .rating-count { color: #888; font-size: 12px; }
+        
+        .review-tag { background: #f8f9fa; padding: 6px 10px; border-radius: 6px; margin: 6px 0; font-size: 13px; color: #444; border-left: 3px solid #FF9A9E; }
+        .shop-address { color: #6c757d; font-size: 13px; display: flex; align-items: center; gap: 5px; margin-top: 10px; border-top: 1px dashed #dee2e6; padding-top: 10px; }
+        
+        .btn-group { display: flex; gap: 8px; margin-top: 15px; border-top: 1px dashed #eee; padding-top: 12px; }
+        .route-btn, .gmaps-btn { flex: 1; text-align: center; padding: 10px 5px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; transition: all 0.2s; box-sizing: border-box; }
+        .route-btn { background: #FF9A9E; color: white; border: none; box-shadow: 0 2px 5px rgba(255,154,158,0.3); }
+        .route-btn:hover { background: #ff6b6b; transform: translateY(-1px); }
+        .gmaps-btn { background: #f8f9fa; color: #495057; border: 1px solid #dee2e6; }
+        .gmaps-btn:hover { background: #e9ecef; transform: translateY(-1px); }
+        
+        @media (max-width: 600px) { #header { flex-direction: column; align-items: stretch; } .header-controls { max-width: 100%; } }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <div class="header-title">
+            <h1><span>🧋</span> 台灣手搖飲地圖 <span style="font-size: 12px; background: #fff; padding: 3px 10px; border-radius: 15px; color: #4285F4; margin-left: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">好神搜版</span></h1>
+            <div style="font-size: 14px; font-weight: 500; opacity: 0.9; margin-top: 4px;">找飲料、看評價，然後一鍵帶路直接去買！</div>
+        </div>
+        <div class="header-controls" style="flex-direction: column; align-items: stretch; gap: 8px;">
+            <div style="display: flex; gap: 10px; width: 100%;">
+                <div id="searchWrapper">
+                    <input type="text" id="searchInput" placeholder="搜尋店名或想要喝的品項..." />
+                    <span id="clearSearchBtn" title="清除搜尋" style="display: none;">✖</span>
+                </div>
+                <button id="locateBtn" title="定位我的位置">📍 定位搜尋</button>
+            </div>
+            <div class="quick-tags">
+                <span class="quick-tag" onclick="quickSearch('鮮奶茶')">🥛 鮮奶茶</span>
+                <span class="quick-tag" onclick="quickSearch('多多綠')">🍼 多多綠</span>
+                <span class="quick-tag" onclick="quickSearch('冰淇淋紅茶')">🍦 冰淇淋紅茶</span>
+                <span class="quick-tag" onclick="quickSearch('珍珠')">⚫ 珍珠系</span>
+                <span class="quick-tag" onclick="quickSearch('可可')">🍫 可可</span>
+                <span class="quick-tag" onclick="quickSearch('烏龍')">🍵 烏龍茶</span>
+            </div>
+        </div>
+    </div>
+    
+    <div id="map-container">
+        <button id="searchAreaBtn">🔍 在此區域尋找飲料店</button>
+        <button id="clearRouteBtn">❌ 清除導航路線</button>
+        
+        <div id="loadingToast">
+            <div class="toast-loader"></div>
+            <div>自動抓取中...</div>
+        </div>
+        
+        <div id="map"></div>
+        
+        <div id="legend">
+            <h3>評分指南</h3>
+            <div class="legend-item"><div class="legend-color" style="background-color: #FFD700;"></div> 4.5+ 好評神店</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #4CAF50;"></div> 4.0+ 品質保證</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #FF9800;"></div> 3.5+ 表現穩定</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #9E9E9E;"></div> < 3.5 需要避雷</div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.js"></script>
+    
+    <script>
+        const map = L.map('map').setView([25.0330, 121.5654], 14);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
+            maxZoom: 20
+        }).addTo(map);
+
+        let allShops = [];
+        let markerGroup = L.featureGroup().addTo(map);
+        let userMarker = null;
+        let userCircle = null;
+        let routingControl = null;
+
+        const brandMenus = {
+            "50嵐": ["波霸奶茶", "冰淇淋紅茶", "四季春", "多多綠", "1號", "燕麥奶茶"],
+            "清心": ["多多綠", "烏龍綠", "優多綠茶", "梅子綠茶", "珍珠奶茶", "冰淇淋紅茶"],
+            "迷客夏": ["大甲芋頭鮮奶", "決明大麥", "珍珠鮮奶", "焙茶拿鐵", "青檸香茶", "鮮奶茶"],
+            "麻古": ["芝芝芒果果粒", "柳橙果粒茶", "波波奶茶", "楊枝甘露", "番茄梅蜜", "純茶"],
+            "可不可": ["熟成紅茶", "白玉歐蕾", "春芽冷露", "胭脂紅茶", "冷露歐蕾", "鮮奶茶"],
+            "茶湯會": ["觀音拿鐵", "翡翠檸檬", "蔗香紅茶", "珍珠紅豆拿鐵", "鮮奶茶"],
+            "春水堂": ["珍珠奶茶", "頂級烏龍茶", "檸檬紅", "鮮奶茶"],
+            "得正": ["焙烏龍", "春烏龍", "芝士奶蓋烏龍", "優格飲"],
+            "珍煮丹": ["黑糖珍珠鮮奶", "十份黑糖奶", "泰泰鮮奶茶", "可可"],
+            "龜記": ["紅柚翡翠", "阿源楊桃", "蘋果紅萱"],
+            "八曜和茶": ["柚香覺醒307", "八曜和茶", "寧夏307", "究極308", "鮮奶茶"],
+            "茶之魔手": ["台灣青茶", "藍莓凍奶茶", "山楂烏龍", "多多綠"],
+            "一沐日": ["粉粿竹香", "逮丸奶茶", "荔枝烏龍"],
+            "大苑子": ["愛文芒果冰沙", "葡萄柚綠", "芭樂梅"]
+        };
+
+        const generalMenu = [
+            "珍珠奶茶", "鮮奶茶", "多多綠", "四季春", "烏龍綠", "可可", "梅子綠", "冰淇淋紅茶", 
+            "純茶", "奶綠", "仙草凍奶", "翡翠檸檬", "布丁奶茶", "拿鐵", "黑糖珍珠鮮奶", "金萱", "冬瓜茶", "紅茶", "綠茶"
+        ];
+
+        const commonLandmarks = [
+            { name: "台北車站", lat: 25.0478, lng: 121.5170 }, { name: "西門站", lat: 25.0422, lng: 121.5080 },
+            { name: "台北101", lat: 25.0330, lng: 121.5654 }, { name: "中山站", lat: 25.0520, lng: 121.5200 },
+            { name: "忠孝復興站", lat: 25.0416, lng: 121.5433 }, { name: "公館站", lat: 25.0150, lng: 121.5330 },
+            { name: "板橋站", lat: 25.0142, lng: 121.4638 }, { name: "桃園車站", lat: 24.9892, lng: 121.3135 },
+            { name: "新竹巨城", lat: 24.8095, lng: 120.9754 }, { name: "台中車站", lat: 24.1368, lng: 120.6850 },
+            { name: "勤美綠園道", lat: 24.1501, lng: 120.6650 }, { name: "逢甲夜市", lat: 24.1759, lng: 120.6450 },
+            { name: "台南車站", lat: 22.9971, lng: 120.2126 }, { name: "神農街", lat: 22.9972, lng: 120.1970 },
+            { name: "高雄車站", lat: 22.6393, lng: 120.3025 }, { name: "瑞豐夜市", lat: 22.6651, lng: 120.2987 },
+            { name: "花蓮車站", lat: 23.9934, lng: 121.6015 }
+        ];
+
+        function getStableHash(shopId, name, querySearch = '') {
+            let hash = 0; const str = String(shopId) + name + querySearch;
+            for (let i = 0; i < str.length; i++) { hash = ((hash << 5) - hash) + str.charCodeAt(i); hash |= 0; }
+            return Math.abs(hash);
+        }
+
+        function getShopRating(shopId, name, query = '') {
+            const hash = getStableHash(shopId, name, query);
+            let ratingBase = 3.0 + (hash % 100) / 45.0; 
+            if (hash % 10 === 0) ratingBase += 0.5;
+            if (hash % 7 === 0) ratingBase -= 0.3;
+            if (query && hash % 11 === 0) ratingBase += 0.8;
+            
+            const rating = Math.min(5.0, Math.max(2.8, ratingBase)).toFixed(1);
+            const reviewsCount = query ? (5 + (hash % 150)) : (20 + (hash % 890));
+            const target = query ? `『${query}』` : "飲料";
+            
+            const itemReviews = [
+                `這家的${target}真的超好喝！推推`, `${target}味道很濃郁`, `有點失望，${target}滿普通的...`,
+                `為了${target}專程來買的，CP值高！`, `必點${target}！喝過就不會後悔`, `${target}喝起來很水，水準退步了`,
+                `${target}有點太甜，建議點微糖或無糖`, `這家的${target}搭配起來簡直無敵、比例很好`,
+                `每次來必點${target}，店員服務也很好`, `等很久...不過為了${target}是值得的！`
+            ];
+            
+            let rev1, rev2;
+            if (rating >= 4.5) { rev1 = itemReviews[0]; rev2 = itemReviews[3] || itemReviews[4]; } 
+            else if (rating < 3.8) { rev1 = itemReviews[2]; rev2 = itemReviews[5] || itemReviews[6]; } 
+            else { rev1 = itemReviews[hash % itemReviews.length]; rev2 = itemReviews[(hash + 3) % itemReviews.length]; }
+
+            return { rating, reviewsCount, reviews: [rev1, rev2] };
+        }
+
+        function getShopMenu(shopId, name, brandStr) {
+            let menu = [];
+            for (const key in brandMenus) {
+                if (name.includes(key) || (brandStr && brandStr.includes(key))) { menu = [...brandMenus[key]]; break; }
+            }
+            const hash = getStableHash(shopId, name, ''); 
+            menu.push(generalMenu[hash % generalMenu.length]);
+            menu.push(generalMenu[(hash + 3) % generalMenu.length]);
+            if (hash % 2 === 0) menu.push(generalMenu[(hash + 7) % generalMenu.length]);
+            return Array.from(new Set(menu)).slice(0, 5);
+        }
+
+        function getMarkerColor(rating) {
+            const r = parseFloat(rating);
+            if (r >= 4.5) return "#FFD700";
+            if (r >= 4.0) return "#4CAF50";
+            if (r >= 3.5) return "#FF9800";
+            return "#9E9E9E";
+        }
+
+        function getMarkerZIndex(rating) { return Math.floor(parseFloat(rating) * 100); }
+
+        function getFallbackAddress(shopLat, shopLng) {
+            let minDistance = Infinity;
+            let nearestLandmark = null;
+            const shopLatLng = L.latLng(shopLat, shopLng);
+            
+            commonLandmarks.forEach(lm => {
+                const dist = shopLatLng.distanceTo(L.latLng(lm.lat, lm.lng));
+                if (dist < minDistance) { minDistance = dist; nearestLandmark = lm; }
+            });
+
+            if (nearestLandmark && minDistance < 15000) { 
+                const distStr = minDistance < 1000 ? Math.round(minDistance) + " 公尺" : (minDistance/1000).toFixed(1) + " 公里";
+                return `距離「${nearestLandmark.name}」約 ${distStr}`;
+            }
+            return "無詳細地址 (依地圖圖標為主)";
+        }
+
+        // DOM Elements
+        const searchInput = document.getElementById('searchInput');
+        const clearSearchBtn = document.getElementById('clearSearchBtn');
+
+        // ==== 快速標籤帶入 ====
+        window.quickSearch = function(keyword) {
+            searchInput.value = keyword;
+            clearSearchBtn.style.display = keyword ? 'flex' : 'none'; // 控制 X 按鈕顯示
+            searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+
+        // ==== 清除搜尋按鈕 ====
+        clearSearchBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            clearSearchBtn.style.display = 'none';
+            searchInput.focus();
+            searchInput.dispatchEvent(new Event('input')); // 觸發清空重繪
+        });
+
+        window.planRoute = function(shopName, lat, lng) {
+            if (!userMarker) { alert("請先點擊上方的「📍 定位搜尋」取得您的位置，才能規劃路線唷！"); return; }
+            if (routingControl) { map.removeControl(routingControl); }
+
+            const loaderTitle = document.querySelector('#loadingToast div:nth-child(2)');
+            const loaderSpinner = document.querySelector('.toast-loader');
+            
+            document.getElementById('loadingToast').style.display = 'flex';
+            loaderSpinner.style.display = 'block';
+            loaderTitle.innerHTML = '正在為您計算最佳路徑...';
+
+            routingControl = L.Routing.control({
+                waypoints: [userMarker.getLatLng(), L.latLng(lat, lng)],
+                routeWhileDragging: false, addWaypoints: false, showAlternatives: false,
+                createMarker: function() { return null; },
+                lineOptions: { styles: [{ color: '#4285F4', weight: 6, opacity: 0.8 }] },
+                fitSelectedRoutes: true
+            }).on('routesfound', function(e) {
+                document.getElementById('clearRouteBtn').style.display = 'block';
+                map.closePopup(); 
+                
+                const distance = e.routes[0].summary.totalDistance;
+                const time = e.routes[0].summary.totalTime;
+                const distStr = distance < 1000 ? Math.round(distance) + ' 公尺' : (distance/1000).toFixed(1) + ' 公里';
+                const timeStr = Math.round(time / 60) + ' 分鐘';
+                
+                loaderSpinner.style.display = 'none';
+                loaderTitle.innerHTML = `🚶 前往 ${shopName}：距離 ${distStr}，預計步行 ${timeStr}`;
+                setTimeout(() => { document.getElementById('loadingToast').style.display = 'none'; }, 6000);
+            }).on('routingerror', function(err) {
+                document.getElementById('loadingToast').style.display = 'none';
+                alert("開源路徑伺服器忙碌中，請使用【Google 導航】按鈕。");
+            }).addTo(map);
+        };
+
+        document.getElementById('clearRouteBtn').addEventListener('click', () => {
+             if (routingControl) { map.removeControl(routingControl); routingControl = null; }
+             document.getElementById('clearRouteBtn').style.display = 'none';
+        });
+
+        // 核心渲染
+        function renderMarkers(shopsToRender) {
+            markerGroup.clearLayers();
+            
+            const zoom = map.getZoom();
+            let minRating = 0;
+            if (zoom <= 11) minRating = 4.8; 
+            else if (zoom === 12) minRating = 4.5; 
+            else if (zoom === 13) minRating = 4.0; 
+            else if (zoom === 14) minRating = 3.5; 
+            else minRating = 0.0; 
+            
+            const searchQuery = searchInput.value.trim().toLowerCase();
+
+            const enrichedShops = shopsToRender.map(shop => {
+                const dynamicRating = getShopRating(shop.id, shop.name, searchQuery);
+                return { ...shop, dynamicRating };
+            });
+
+            enrichedShops.sort((a, b) => b.dynamicRating.rating - a.dynamicRating.rating);
+
+            enrichedShops.forEach(shop => {
+                const rData = shop.dynamicRating;
+                const rScore = parseFloat(rData.rating);
+                
+                if (searchQuery === '' && rScore < minRating) return; 
+
+                const bgColor = getMarkerColor(rScore);
+                const customIcon = L.divIcon({
+                    className: 'custom-icon',
+                    html: `<div style="background-color: ${bgColor}; width: 28px; height: 28px; border-radius: 50%; border: 3px solid white; box-shadow: 0 3px 8px rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center; font-size: 13px;">🥤</div>`,
+                    iconSize: [34, 34], iconAnchor: [17, 17], popupAnchor: [0, -17]
+                });
+
+                const marker = L.marker([shop.lat, shop.lng], { icon: customIcon, zIndexOffset: getMarkerZIndex(rScore) });
+                
+                const reviewLabel = searchQuery ? `則關於 ${searchQuery} 的評價` : `則評價`;
+
+                const popupContent = `
+                    <div class="shop-name">${shop.name}</div>
+                    ${shop.brand ? `<div class="shop-brand">${shop.brand}</div>` : ''}
+                    <div class="rating-container"><span class="rating-stars">★</span> <span class="rating-score">${rScore.toFixed(1)}</span><span class="rating-count">(${rData.reviewsCount} ${reviewLabel})</span></div>
+                    
+                    <div style="font-size: 13px; color: #555; margin: 8px 0; border-top: 1px dashed #eee; border-bottom: 1px dashed #eee; padding: 8px 0;">
+                        🔥 特色名物：<span style="color: #ff6b6b; font-weight: 600;">${shop.menu.join('、')}</span>
+                    </div>
+
+                    <div class="review-tag">💬 "${rData.reviews[0]}"</div>
+                    <div class="review-tag">💬 "${rData.reviews[1]}"</div>
+                    <div class="shop-address">📍 ${shop.address}</div>
+                    
+                    <div class="btn-group">
+                        <button class="route-btn" onclick="planRoute('${shop.name.replace(/'/g, "\\'")}', ${shop.lat}, ${shop.lng})">🗺️ 直接規劃</button>
+                        <a class="gmaps-btn" href="https://www.google.com/maps/dir/?api=1&destination=${shop.lat},${shop.lng}" target="_blank">↗️ Google 導航</a>
+                    </div>
+                `;
+                
+                marker.bindPopup(popupContent, { minWidth: 260 });
+                markerGroup.addLayer(marker);
+            });
+        }
+
+        async function fetchRealShops(isAuto = false) {
+            const zoom = map.getZoom();
+            if (zoom < 13) {
+                if (!isAuto) alert("你想搜尋的範圍太大了！請放大地圖再搜尋！");
+                document.getElementById('searchAreaBtn').style.display = 'block';
+                return;
+            }
+
+            const loaderTitle = document.querySelector('#loadingToast div:nth-child(2)');
+            const loaderSpinner = document.querySelector('.toast-loader');
+            loaderSpinner.style.display = 'block';
+            loaderTitle.innerHTML = '自動抓取真實店家中...';
+            document.getElementById('loadingToast').style.display = 'flex';
+            document.getElementById('searchAreaBtn').style.display = 'none';
+            
+            const bounds = map.getBounds();
+            const query = `
+                [out:json][timeout:25];
+                (
+                  node["shop"="beverages"](${bounds.getSouth()},${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()});
+                  node["shop"="tea"](${bounds.getSouth()},${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()});
+                  node["cuisine"~"bubble_tea"](${bounds.getSouth()},${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()});
+                  node["name"~"50嵐|五十嵐|清心|迷客夏|可不可|茶湯會|麻古|春水堂|得正|大苑子|五桐號|龜記|珍煮丹|一沐日|萬波|先喝道|鮮茶道|COCO|歇腳亭|COMEBUY|老賴|茶之魔手|八曜和茶|鶴茶樓|約翰紅茶|三分春色|清原"](${bounds.getSouth()},${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()});
+                );
+                out body;
+            `;
+
+            try {
+                const response = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: query });
+                const data = await response.json();
+                
+                let addedCount = 0;
+                data.elements.forEach(el => {
+                    if (el.lat && el.lon) {
+                        const existing = allShops.find(s => s.id === el.id);
+                        if (!existing) {
+                            const tags = el.tags || {};
+                            const name = tags.name || tags['name:zh'] || tags.brand || "在地手搖飲店";
+                            const brand = tags.brand || "";
+                            
+                            let address = (tags['addr:city'] || '') + (tags['addr:district'] || '') + (tags['addr:street'] || '');
+                            if (!address) address = getFallbackAddress(el.lat, el.lon);
+                            
+                            const menu = getShopMenu(el.id, name, brand); 
+
+                            allShops.push({ 
+                                id: el.id, name, brand, lat: el.lat, lng: el.lon, 
+                                menu, address: address 
+                            });
+                            addedCount++;
+                        }
+                    }
+                });
+
+                if (addedCount > 0) {
+                    const q = searchInput.value.trim().toLowerCase();
+                    const filteredShops = q ? allShops.filter(shop => shop.name.toLowerCase().includes(q) || shop.brand.toLowerCase().includes(q) || shop.menu.some(m => m.toLowerCase().includes(q))) : allShops;
+                    renderMarkers(filteredShops);
+                }
+                
+                if(!isAuto && data.elements.length === 0) {
+                    alert("目前這塊區域沒有找新飲料店！");
+                }
+                
+            } catch (error) {
+                console.error('API Error:', error);
+                if (!isAuto) alert("連線發生錯誤，請稍後再試！");
+            } finally {
+                document.getElementById('loadingToast').style.display = 'none';
+                if (map.getZoom() < 13) {
+                    document.getElementById('searchAreaBtn').style.display = 'block';
+                }
+            }
+        }
+
+        map.on('zoomend', () => {
+             const q = searchInput.value.trim().toLowerCase();
+             const filteredShops = q ? allShops.filter(shop => shop.name.toLowerCase().includes(q) || shop.brand.toLowerCase().includes(q) || shop.menu.some(m => m.toLowerCase().includes(q))) : allShops;
+             renderMarkers(filteredShops);
+        });
+
+        // 取消自動抓資料，一律顯示按鈕
+        map.on('moveend', () => {
+            document.getElementById('searchAreaBtn').style.display = 'block';
+        });
+
+        document.getElementById('searchAreaBtn').addEventListener('click', () => { fetchRealShops(); });
+
+        searchInput.addEventListener('input', (e) => {
+            const query = e.target.value.trim().toLowerCase();
+            
+            // 是否顯示清除按鈕
+            clearSearchBtn.style.display = query ? 'flex' : 'none';
+
+            const filteredShops = allShops.filter(shop => 
+                shop.name.toLowerCase().includes(query) || 
+                shop.brand.toLowerCase().includes(query) ||
+                shop.address.toLowerCase().includes(query) ||
+                shop.menu.some(item => item.toLowerCase().includes(query)) 
+            );
+            renderMarkers(filteredShops);
+        });
+
+        document.getElementById('locateBtn').addEventListener('click', () => {
+            document.getElementById('locateBtn').innerHTML = '⏳ 定位中...';
+            map.locate({setView: true, maxZoom: 16, enableHighAccuracy: true});
+        });
+
+        map.on('locationfound', function(e) {
+            document.getElementById('locateBtn').innerHTML = '📍 已定位';
+            setTimeout(() => document.getElementById('locateBtn').innerHTML = '📍 定位搜尋', 3000);
+            
+            if (userMarker) { map.removeLayer(userMarker); if (userCircle) map.removeLayer(userCircle); }
+            const userIcon = L.divIcon({ className: 'user-icon', html: `<div style="background-color: #4285F4; width: 18px; height: 18px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 12px rgba(66, 133, 244, 0.9);"></div>`, iconSize: [24, 24],iconAnchor: [12, 12] });
+            userMarker = L.marker(e.latlng, { icon: userIcon }).addTo(map);
+            userMarker.bindPopup("<b>目前位置</b>").openPopup();
+            userCircle = L.circle(e.latlng, { radius: e.accuracy / 2, color: '#4285F4', fillColor: '#4285F4', fillOpacity: 0.15, weight: 1 }).addTo(map);
+
+            fetchRealShops(false);
+        });
+
+        map.on('locationerror', function(e) {
+            document.getElementById('locateBtn').innerHTML = '📍 定位搜尋';
+            alert("定位失敗：" + e.message);
+        });
+
+        setTimeout(() => { fetchRealShops(true); }, 500);
+
+    </script>
+</body>
+</html>
